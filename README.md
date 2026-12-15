@@ -1,26 +1,30 @@
 # My Cursor Usage
 
-See plan usage in the status bar. Hover for Cursor Models and Other Models. Click the percentage to open **Plan & Usage**. If Cursor omits the total, the status bar names the model group it shows.
+See Cursor plan usage in the status bar. Hover for Cursor Models and Other Models. Click the percentage to open **Plan & Usage**. If Cursor omits the total, the status bar names the model group it shows.
 
 ## Connect on macOS
 
-Older Cursor versions can use the local desktop session automatically. If you see **Cursor: Connect**, Cursor has encrypted the desktop session or the session is unavailable. The extension leaves encrypted credentials alone.
+Older Cursor versions can use the local desktop session automatically. When Cursor encrypts its session, **Cursor: Connect** opens a separate Google Chrome window.
 
-1. Sign in to the [Cursor dashboard](https://cursor.com/dashboard) with the same account you use in the editor.
-2. In Chrome, open Developer Tools with **Option + Command + I**. Under **Application → Storage → Cookies → https://cursor.com**, select **WorkosCursorSessionToken**.
-3. Copy only its value. Click **Cursor: Connect** in the status bar and paste into the masked prompt. Press Enter, then clear your clipboard.
+1. Click **Cursor: Connect** or run **Cursor Usage: Connect Dashboard**.
+2. Sign in at cursor.com with the account you use in the editor.
+3. Once the dashboard loads, return to the editor and click **Cursor: Done** in the status bar. This closes the dedicated Chrome window and checks your usage.
 
-**This cookie grants access to your account.** Never share it, paste it in chat, or put it in a settings file. Skip setup if you do not want the extension to use your dashboard session.
+Chrome remembers the sign-in for automatic refreshes. No copying cookies or API keys. If your session expires, click **Cursor: Connect** again. Users upgrading from 1.0.8 will need to sign in once. The extension removes the previous manually entered session from SecretStorage.
 
-The extension checks the session before saving it in VS Code SecretStorage. When it expires, connect again. The dashboard session takes priority over the editor account. If you switch accounts, run **Cursor Usage: Disconnect Dashboard** to remove it, then connect the new account.
+The connected dashboard takes priority over the desktop account. To change accounts, run **Cursor Usage: Disconnect Dashboard** and confirm removal of the dedicated browser profile. Then connect again.
 
 ## Refresh
 
 Usage refreshes every three minutes. Run **Cursor Usage: Refresh** to check immediately. **Cursor Usage: Open Plan & Usage** opens the editor settings even when disconnected. Some plans do not report percentages.
 
-## Privacy
+## Privacy and requirements
 
-The extension sends the dashboard cookie only to `https://cursor.com/api/usage-summary`. Without a connected dashboard, it reads the local Cursor database with macOS `sqlite3` in read-only mode and uses an available plaintext access token only with `https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage`. Neither request follows redirects. The extension never logs credentials or sends analytics.
+The dashboard flow requires Google Chrome in `/Applications` or `~/Applications` on macOS. Chrome stores sign-in data in a separate profile inside the extension's local storage. Use that window only for Cursor. Disconnect before uninstalling to remove this profile.
+
+For each refresh, the extension launches Chrome in the background to load `https://cursor.com/api/usage-summary` and reads the percentages from the page. It does not read browser cookies or use your regular Chrome profile.
+
+Without a connected dashboard, the extension checks the local Cursor database with macOS `sqlite3` in read-only mode. It skips encrypted tokens and uses a legacy plaintext token only with `https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage`. The extension never logs credentials or sends analytics.
 
 ## License
 

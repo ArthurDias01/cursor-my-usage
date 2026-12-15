@@ -28,29 +28,18 @@ export function desktopToken(value: string): string | undefined {
   return token && !token.startsWith('cursor-safe-storage:') ? token : undefined;
 }
 
-export function sessionValue(input: string): string | undefined {
-  const value = input.trim().replace(/^WorkosCursorSessionToken=/, '');
-  return /^[A-Za-z0-9._~%+=:/|-]+$/.test(value) && /::|%3A%3A/i.test(value) ? value : undefined;
-}
-
-export async function fetchUsage(auth: { session: string } | { token: string }): Promise<Usage | null> {
-  const options = { redirect: 'error', signal: AbortSignal.timeout(15000) } as const;
-  const response = 'session' in auth
-    ? await fetch('https://cursor.com/api/usage-summary', {
-        ...options,
-        headers: { Cookie: 'WorkosCursorSessionToken=' + auth.session }
-      })
-    : await fetch('https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage', {
-        ...options,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Connect-Protocol-Version': '1',
-          Authorization: 'Bearer ' + auth.token
-        },
-        body: '{}'
-      });
-
+export async function fetchUsage(token: string): Promise<Usage | null> {
+  const response = await fetch('https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage', {
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Connect-Protocol-Version': '1',
+      Authorization: 'Bearer ' + token
+    },
+    body: '{}'
+  });
   if (response.status === 401 || response.status === 403) return null;
   if (!response.ok) throw new Error('Cursor returned HTTP ' + response.status);
   return parseUsage(await response.json());

@@ -2,7 +2,7 @@
   "name": "cursor-my-usage",
   "displayName": "My Cursor Usage",
   "description": "Track Cursor plan usage in the status bar and open Plan & Usage with one click.",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "publisher": "arthursantos01",
   "author": "Arthur Santos",
   "license": "MIT",

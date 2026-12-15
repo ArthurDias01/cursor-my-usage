@@ -1,20 +1,12 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { desktopToken, sessionValue, parseUsage, fetchUsage } = require('../out/usage');
+const { desktopToken, parseUsage, fetchUsage } = require('../out/usage');
 
 test('never sends encrypted desktop values as tokens', () => {
   for (const value of ['', '  ', 'cursor-safe-storage:v1:abc\n', ' cursor-safe-storage:v2:abc']) {
     assert.equal(desktopToken(value), undefined);
   }
   assert.equal(desktopToken(' legacy\n'), 'legacy');
-});
-
-test('accepts one dashboard value and rejects extra cookies or headers', () => {
-  assert.equal(sessionValue('WorkosCursorSessionToken=user%3A%3Atoken'), 'user%3A%3Atoken');
-  assert.equal(sessionValue('user::token'), 'user::token');
-  for (const value of ['user::token; unrelated=x', 'user::token\r\nx:test', 'abc', '']) {
-    assert.equal(sessionValue(value), undefined);
-  }
 });
 
 test('keeps separate quotas and zero without inventing a total', () => {
@@ -27,26 +19,20 @@ test('keeps separate quotas and zero without inventing a total', () => {
   }
 });
 
-test('isolates credentials by endpoint and refuses redirects', async t => {
-  const requests = [];
+test('legacy requests stay on Cursor and refuse redirects', async t => {
   t.mock.method(global, 'fetch', async (url, options) => {
-    requests.push({url, options});
-    return Response.json({individualUsage:{plan:{totalPercentUsed:7}}});
+    assert.equal(new URL(url).origin, 'https://api2.cursor.sh');
+    assert.equal(options.headers.Authorization, 'Bearer legacy');
+    assert.equal(options.redirect, 'error');
+    return Response.json({planUsage:{totalPercentUsed:7}});
   });
-  assert.equal((await fetchUsage({session:'user::abc'})).total, 7);
-  await fetchUsage({token:'legacy'});
-  assert.equal(requests[0].url, 'https://cursor.com/api/usage-summary');
-  assert.deepEqual(requests[0].options.headers, {Cookie:'WorkosCursorSessionToken=user::abc'});
-  assert.equal(new URL(requests[1].url).origin, 'https://api2.cursor.sh');
-  assert.equal(requests[1].options.headers.Authorization, 'Bearer legacy');
-  assert.equal(requests[1].options.headers.Cookie, undefined);
-  for (const {options} of requests) assert.equal(options.redirect, 'error');
+  assert.equal((await fetchUsage('legacy')).total, 7);
 });
 
 test('distinguishes expired sessions from outages', async t => {
   let status = 401;
   t.mock.method(global, 'fetch', async () => new Response('', {status}));
-  assert.equal(await fetchUsage({session:'user::expired'}), null);
+  assert.equal(await fetchUsage('expired'), null);
   status = 503;
-  await assert.rejects(fetchUsage({token:'legacy'}), /HTTP 503/);
+  await assert.rejects(fetchUsage('legacy'), /HTTP 503/);
 });
