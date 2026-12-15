@@ -1,47 +1,27 @@
 # My Cursor Usage
 
-See your current Cursor plan usage without leaving your editor. My Cursor Usage adds a compact percentage and progress bar to the Cursor status bar, refreshes automatically, and opens **Cursor Settings → Plan & Usage** when clicked.
+See plan usage in the status bar. Hover for Cursor Models and Other Models. Click the percentage to open **Plan & Usage**. If Cursor omits the total, the status bar names the model group it shows.
 
-## Features
+## Connect on macOS
 
-- Shows total Cursor plan usage as a percentage and compact progress bar.
-- Shows Auto + Composer and API usage in the status bar tooltip.
-- Refreshes every three minutes.
-- Supports manual refresh with **Cursor Usage: Refresh** in the Command Palette.
-- Opens **Cursor Settings → Plan & Usage** when the usage indicator is clicked.
-- Requires no extension-specific account setup or API key.
+Older Cursor versions can use the local desktop session automatically. If you see **Cursor: Connect**, Cursor has encrypted the desktop session or the session is unavailable. The extension leaves encrypted credentials alone.
 
-## How it works
+1. Sign in to the [Cursor dashboard](https://cursor.com/dashboard) with the same account you use in the editor.
+2. In Chrome, open Developer Tools with **Option + Command + I**. Under **Application → Storage → Cookies → https://cursor.com**, select **WorkosCursorSessionToken**.
+3. Copy only its value. Click **Cursor: Connect** in the status bar and paste into the masked prompt. Press Enter, then clear your clipboard.
 
-The extension reads the existing Cursor access token from Cursor's local macOS state database using `sqlite3`. It uses that token only to request the current usage period from Cursor's `DashboardService` API, then renders the returned percentages in the status bar.
+**This cookie grants access to your account.** Never share it, paste it in chat, or put it in a settings file. Skip setup if you do not want the extension to use your dashboard session.
 
-The token is not stored, logged, or sent anywhere other than Cursor's API. This extension includes no analytics or telemetry.
+The extension checks the session before saving it in VS Code SecretStorage. When it expires, connect again. The dashboard session takes priority over the editor account. If you switch accounts, run **Cursor Usage: Disconnect Dashboard** to remove it, then connect the new account.
 
-## Requirements
+## Refresh
 
-- Cursor on macOS.
-- An authenticated Cursor session.
-- The `sqlite3` command-line tool, included with standard macOS installations.
-
-Windows and Linux are not currently supported because the Cursor state database path is macOS-specific.
-
-## Usage
-
-After installation, reload Cursor. The usage indicator appears on the right side of the status bar.
-
-- Hover to see total, Auto + Composer, and API usage.
-- Click the progress bar or percentage to open **Plan & Usage**.
-- Run **Cursor Usage: Refresh** from the Command Palette to refresh immediately.
+Usage refreshes every three minutes. Run **Cursor Usage: Refresh** to check immediately. **Cursor Usage: Open Plan & Usage** opens the editor settings even when disconnected. Some plans do not report percentages.
 
 ## Privacy
 
-My Cursor Usage accesses:
-
-- Cursor's local state database, solely to read the active access token.
-- `https://api2.cursor.sh`, solely to fetch current plan usage.
-
-No usage data or credentials are sent to the extension author or any third party.
+The extension sends the dashboard cookie only to `https://cursor.com/api/usage-summary`. Without a connected dashboard, it reads the local Cursor database with macOS `sqlite3` in read-only mode and uses an available plaintext access token only with `https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage`. Neither request follows redirects. The extension never logs credentials or sends analytics.
 
 ## License
 
-Released under the MIT License. See the bundled `LICENSE` file.
+MIT

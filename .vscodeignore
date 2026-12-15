@@ -5,3 +5,7 @@ node_modules/**
 src/**
 *.vsix
 tsconfig.json
+
+.env*
+test/**
+out/*.map

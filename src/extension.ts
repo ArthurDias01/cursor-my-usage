@@ -1,5 +1,5 @@
 import { execFile } from 'child_process';
-import * as fs from 'fs';
+import { desktopToken, fetchUsage, sessionValue, Usage } from './usage';
 import * as path from 'path';
 import { promisify } from 'util';
 import * as vscode from 'vscode';
@@ -14,166 +14,119 @@ let statusBarItem: vscode.StatusBarItem;
 let usageBarItem: vscode.StatusBarItem;
 let outputChannel: vscode.OutputChannel;
 
-type Usage = {
-  totalPercent: number;
-  autoPercent: number;
-  apiPercent: number;
-  displayMessage?: string;
-};
+const SESSION = 'cursorDashboardSession';
+const CONNECT = 'cursorMyUsage.connect';
+const OPEN = 'cursorMyUsage.openPlanUsage';
+let generation = 0;
 
 export function activate(context: vscode.ExtensionContext) {
+  outputChannel = vscode.window.createOutputChannel('Cursor My Usage');
+  usageBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 101);
+  usageBarItem.command = OPEN;
+  usageBarItem.color = CURSOR_USAGE_PINK;
+  statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  const refresh = () => updateUsage(context.secrets);
+  const interval = setInterval(refresh, REFRESH_INTERVAL_MS);
+  context.subscriptions.push(
+    outputChannel, usageBarItem, statusBarItem,
+    { dispose: () => clearInterval(interval) },
+    vscode.commands.registerCommand('cursorMyUsage.refresh', refresh),
+    vscode.commands.registerCommand(OPEN, () =>
+      vscode.commands.executeCommand(CURSOR_SETTINGS_COMMAND, CURSOR_PLAN_USAGE_TAB)),
+    vscode.commands.registerCommand(CONNECT, async () => {
+      const input = await vscode.window.showInputBox({
+        title: 'Connect Cursor dashboard',
+        prompt: 'Enter only the WorkosCursorSessionToken cookie value from cursor.com. Stored in SecretStorage. Never share it.',
+        password: true,
+        ignoreFocusOut: true,
+        validateInput: value => sessionValue(value) ? undefined : 'Enter only the session cookie value.'
+      });
+      const session = input && sessionValue(input);
+      if (!session) return;
+      try {
+        const usage = await fetchUsage({ session });
+        if (!usage) {
+          vscode.window.showErrorMessage('Cursor rejected this session. Sign in at cursor.com and try again.');
+          return;
+        }
+        await context.secrets.store(SESSION, session);
+        generation++;
+        showUsage(usage);
+      } catch {
+        vscode.window.showErrorMessage('Could not verify dashboard usage. Check your connection and plan.');
+      }
+    }),
+    vscode.commands.registerCommand('cursorMyUsage.disconnect', async () => {
+      await context.secrets.delete(SESSION);
+      await refresh();
+    }),
+    context.secrets.onDidChange(event => {
+      if (event.key === SESSION) void refresh();
+    })
+  );
+  void refresh();
+}
+
+function showMessage(text: string, tooltip: string, command: string) {
+  usageBarItem.hide();
+  statusBarItem.text = text;
+  statusBarItem.tooltip = tooltip;
+  statusBarItem.command = command;
+  statusBarItem.show();
+  outputChannel.appendLine(new Date().toISOString() + ' ' + tooltip);
+}
+
+function showUsage(usage: Usage) {
+  const percent = Math.round(usage.total ?? usage.cursor ?? usage.other!);
+  const label = usage.total !== undefined ? 'Cursor' : usage.cursor !== undefined ? 'Cursor Models' : 'Other Models';
+  const tooltip = [
+    ['Total', usage.total], ['Cursor Models', usage.cursor], ['Other Models', usage.other]
+  ].map(([name, value]) => typeof value === 'number' ? name + ': ' + Math.round(value) + '%' : undefined)
+    .filter(Boolean).join('\n');
+  usageBarItem.text = renderUsageBar(percent);
+  usageBarItem.tooltip = statusBarItem.tooltip = tooltip;
+  statusBarItem.text = label + ': ' + percent + '%';
+  statusBarItem.command = OPEN;
+  usageBarItem.show();
+  statusBarItem.show();
+  outputChannel.appendLine(new Date().toISOString() + ' Usage refreshed');
+}
+
+async function updateUsage(secrets: vscode.SecretStorage) {
+  const request = ++generation;
   try {
-    outputChannel = vscode.window.createOutputChannel('Cursor My Usage');
-    outputChannel.appendLine('=== Extension Activated ===');
-
-    usageBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 101);
-    usageBarItem.command = 'cursorMyUsage.openPlanUsage';
-    usageBarItem.color = CURSOR_USAGE_PINK;
-
-    statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-    statusBarItem.command = 'cursorMyUsage.openPlanUsage';
-    context.subscriptions.push(usageBarItem, statusBarItem);
-
-    statusBarItem.text = `$(sync~spin) Cursor: Starting...`;
-    statusBarItem.show();
-
-    // Show a message so we know the extension is alive
-    vscode.window.showInformationMessage('Cursor My Usage activated');
-
-    context.subscriptions.push(
-      vscode.commands.registerCommand('cursorMyUsage.refresh', () => {
-        outputChannel.appendLine('Refresh command triggered');
-        updateUsage(true);
-      }),
-      vscode.commands.registerCommand('cursorMyUsage.openPlanUsage', async () => {
-        outputChannel.appendLine('Opening Cursor Plan & Usage settings');
-        await vscode.commands.executeCommand(CURSOR_SETTINGS_COMMAND, CURSOR_PLAN_USAGE_TAB);
-      })
-    );
-
-    updateUsage(true);
-
-    // Auto refresh
-    const interval = setInterval(() => updateUsage(false), REFRESH_INTERVAL_MS);
-    context.subscriptions.push({ dispose: () => clearInterval(interval) });
-
-  } catch (err: any) {
-    console.error('Activation error:', err);
-    vscode.window.showErrorMessage('Cursor My Usage failed to start: ' + err.message);
+    const session = await secrets.get(SESSION);
+    const token = session ? undefined : await getAccessToken();
+    if (request !== generation) return;
+    const usage = session ? await fetchUsage({ session }) : token ? await fetchUsage({ token }) : null;
+    if (request !== generation) return;
+    if (usage) return showUsage(usage);
+    if (session && await secrets.get(SESSION) === session && request === generation) {
+      await secrets.delete(SESSION);
+      if (request !== generation) return;
+    }
+    showMessage('$(account) Cursor: Connect', session
+      ? 'Dashboard session expired. Click to reconnect.'
+      : 'Click to connect your Cursor dashboard. See extension README for setup.', CONNECT);
+  } catch (error) {
+    if (request !== generation) return;
+    const message = error instanceof Error && /^Cursor returned (HTTP \d{3}|no plan percentages\.)$/.test(error.message)
+      ? error.message : 'Could not load Cursor usage.';
+    showMessage('$(warning) Cursor: Retry', message + ' Click to retry.', 'cursorMyUsage.refresh');
   }
 }
 
-async function updateUsage(manual = false) {
-  try {
-    outputChannel.appendLine(`\n--- Update started (${manual ? 'manual' : 'auto'}) ---`);
-
-    const token = await getAccessToken();
-    if (!token) {
-      outputChannel.appendLine('No token found');
-      usageBarItem.hide();
-      statusBarItem.text = `$(warning) Cursor: No token`;
-      statusBarItem.show();
-      return;
-    }
-
-    outputChannel.appendLine('Token found. Calling API...');
-
-    const usage = await fetchUsage(token);
-    if (usage) {
-      const percent = Math.round(usage.totalPercent);
-      const tooltip = [
-        `Cursor usage: ${formatPercent(usage.totalPercent)}`,
-        `Auto: ${formatPercent(usage.autoPercent)}`,
-        `API: ${formatPercent(usage.apiPercent)}`,
-        usage.displayMessage
-      ].filter(Boolean).join('\n');
-      usageBarItem.text = renderUsageBar(percent);
-      usageBarItem.tooltip = tooltip;
-      statusBarItem.text = `Cursor: ${percent}%`;
-      statusBarItem.tooltip = tooltip;
-      usageBarItem.show();
-      statusBarItem.show();
-      outputChannel.appendLine(`Success → ${percent}%`);
-    } else {
-      usageBarItem.hide();
-      statusBarItem.text = `$(error) Cursor: API Error`;
-      statusBarItem.show();
-    }
-  } catch (err: any) {
-    outputChannel.appendLine('ERROR in updateUsage: ' + err.message);
-    console.error(err);
-    usageBarItem.hide();
-    statusBarItem.text = `$(error) Cursor: Error`;
-    statusBarItem.show();
-  }
-}
-
-async function getAccessToken(): Promise<string | null> {
+async function getAccessToken() {
   const dbPath = path.join(process.env.HOME || '', 'Library/Application Support/Cursor/User/globalStorage/state.vscdb');
-  outputChannel.appendLine('DB Path: ' + dbPath);
-
-  if (!fs.existsSync(dbPath)) {
-    outputChannel.appendLine('Database file not found');
-    return null;
-  }
-
-  // Try sqlite3 first (more reliable)
   try {
-    const { stdout } = await execFileAsync('sqlite3', [
-      dbPath,
+    const { stdout } = await execFileAsync('/usr/bin/sqlite3', [
+      '-readonly', dbPath,
       "SELECT value FROM ItemTable WHERE key='cursorAuth/accessToken' LIMIT 1;"
     ]);
-    const token = stdout.trim();
-    if (token) {
-      outputChannel.appendLine('Token retrieved via sqlite3');
-      return token;
-    }
-  } catch (e: any) {
-    outputChannel.appendLine('sqlite3 failed: ' + e.message);
+    return desktopToken(stdout);
+  } catch {
+    return undefined;
   }
-
-  return null;
-}
-
-async function fetchUsage(token: string) {
-  try {
-    const res = await fetch('https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Connect-Protocol-Version': '1',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify({})
-    });
-
-    if (!res.ok) {
-      outputChannel.appendLine('API status: ' + res.status);
-      return null;
-    }
-
-    const data: any = await res.json();
-    const plan = data.planUsage || data.usage || {};
-
-    return {
-      totalPercent: toPercent(plan.totalPercentUsed ?? plan.percentUsed ?? plan.totalPercent),
-      autoPercent: toPercent(plan.autoPercentUsed ?? plan.autoComposerPercent ?? plan.autoPercent),
-      apiPercent: toPercent(plan.apiPercentUsed ?? plan.apiPercent),
-      displayMessage: data.displayMessage
-    };
-  } catch (e: any) {
-    outputChannel.appendLine('Fetch error: ' + e.message);
-    return null;
-  }
-}
-
-function toPercent(value: unknown): number {
-  const parsed = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 0;
-}
-
-function formatPercent(value: number): string {
-  return `${Math.round(value)}%`;
 }
 
 function renderUsageBar(percent: number): string {

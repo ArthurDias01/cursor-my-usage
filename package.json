@@ -1,8 +1,8 @@
 {
   "name": "cursor-my-usage",
   "displayName": "My Cursor Usage",
-  "description": "Track Cursor plan usage from the status bar using your local Cursor session, with one-click access to Plan & Usage settings.",
-  "version": "1.0.7",
+  "description": "Track Cursor plan usage in the status bar and open Plan & Usage with one click.",
+  "version": "1.0.8",
   "publisher": "arthursantos01",
   "author": "Arthur Santos",
   "license": "MIT",
@@ -36,13 +36,23 @@
       {
         "command": "cursorMyUsage.openPlanUsage",
         "title": "Cursor Usage: Open Plan & Usage"
+      },
+      {
+        "command": "cursorMyUsage.connect",
+        "title": "Cursor Usage: Connect Dashboard"
+      },
+      {
+        "command": "cursorMyUsage.disconnect",
+        "title": "Cursor Usage: Disconnect Dashboard"
       }
     ]
   },
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "package": "vsce package"
+    "package": "vsce package",
+    "test": "npm run compile && node --test test/*.test.js",
+    "vscode:prepublish": "npm run compile"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
